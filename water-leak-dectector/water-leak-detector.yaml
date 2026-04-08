@@ -1,0 +1,90 @@
+esphome:
+  name: water-leak-detector
+  platform: ESP32
+  board: esp32dev
+
+logger:
+
+api:
+  encryption:
+    key: !secret
+
+ota:
+  password: !secret
+
+wifi:
+  ssid: !secret
+  password: !secret
+
+  manual_ip:
+    static_ip: 192.168.2.150
+    gateway: 192.168.2.1
+    subnet: 255.255.255.0
+
+  ap:
+    ssid: !secret
+    password: !secret
+
+captive_portal:
+
+web_server:
+  port: 80
+
+status_led:
+  pin: GPIO2
+
+output:
+  - platform: gpio
+    pin: GPIO18
+    id: led_output
+
+# ---------------------------
+# Analog water sensor
+# ---------------------------
+sensor:
+  - platform: adc
+    pin: GPIO34
+    name: "Water Level Raw"
+    id: water_level
+    update_interval: 0.5s
+    attenuation: 11db
+    filters:
+       - median:
+           window_size: 3
+           send_every: 1
+
+    on_value:
+      then:
+        - lambda: |-
+            ESP_LOGD("Water", "Water Level ADC: %.2f", id(water_level).state);
+
+# ---------------------------
+# High-sensitivity binary sensor
+# ---------------------------
+binary_sensor:
+  - platform: template
+    name: "Water Leak"
+    device_class: moisture
+    lambda: |-
+      if (id(water_level).state > 0.15) {
+        return true;
+      } else {
+        return false;
+      }
+    id: water_sensor
+    on_press:
+      - output.turn_on: led_output
+    on_release:
+      - output.turn_off: led_output
+
+text_sensor:
+  - platform: template
+    name: "Water Status"
+    lambda: |-
+      if (id(water_sensor).state) {
+        return {"Water Detected"};
+      } else {
+        return {"Dry"};
+      }
+    update_interval: 1s
+
